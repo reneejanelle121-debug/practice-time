@@ -1,2 +1,2 @@
-# prectice-time
+# practice-time
 learning in real time
