@@ -1,8 +1,8 @@
-const endpoint='', publishable=''
-let session='',revision=0,pubRevision=0,writes=Promise.resolve(),failed=false
+const endpoint='https://ssbsorthitpnlilpbskt.supabase.co', publishable='sb_publishable_yDymlZg9h5q92arsIhOYpQ_P0x-GN86'
+let refreshTimer,session='',revision=0,pubRevision=0,writes=Promise.resolve(),failed=false
 async function api(path,method='GET',body){
  const headers={apikey:publishable,'Content-Type':'application/json',Prefer:'return=representation'}
- if(session) headers.Authorization='Bearer '+session
+ if(session && !path.startsWith("/auth/v1/token")) headers.Authorization='Bearer '+session
  const res=await fetch(endpoint+path,{method,headers,body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(12000)})
  if(!res.ok)throw Error('Request failed')
  return res.status===204?null:res.json()
@@ -15,7 +15,7 @@ async function update(slot,payload,v){
 }
 function persist(){
  if(!session){try{localStorage.setItem(key,JSON.stringify(data))}catch{warn()}return}
- const copy=structuredClone(data)
+ const copy=structuredClone(data);delete copy.live
  writes=writes.then(async()=>{if(!failed)revision=await update('owner',copy,revision)}).catch(()=>{failed=true;$('note').textContent='Private save failed. Download a backup before signing in again. Check for another open session.'})
 }
 function addCards(rows){
@@ -42,7 +42,7 @@ async function signin(e){
  document.querySelector('nav').inert=true;view('<p>Checking access…</p>')
  try{
  const auth=await api('/auth/v1/token?grant_type=password','POST',body)
- session=auth.access_token
+ remember(auth)
  const [r]=await api(route('owner'));if(!r){session='';throw Error()}
  revision=r.revision
  data=r.payload.players?r.payload:fresh()
@@ -54,7 +54,16 @@ async function signin(e){
  $('studio').textContent='Studio';$('lock').hidden=false;soundLabel();studio()
  }catch{if(session){location.reload();return}login();$('msg').textContent='Sign-in failed or account lacks studio access.'}finally{document.querySelector('nav').inert=false}
 }
+function remember(auth){
+ session=auth.access_token
+ clearTimeout(refreshTimer)
+ refreshTimer=setTimeout(async()=>{
+  try{remember(await api('/auth/v1/token?grant_type=refresh_token','POST',{refresh_token:auth.refresh_token}))}
+  catch{failed=true;$('note').textContent='Session expired. Save a private backup, then sign in again.'}
+ },Math.max(60,(auth.expires_in||3600)-180)*1000)
+}
 async function lock(){
+ clearTimeout(refreshTimer)
  document.querySelector('nav').inert=true;view('<p>Closing studio…</p>');await writes
  try{await api('/auth/v1/logout?scope=local','POST')}catch{}
  location.reload()
