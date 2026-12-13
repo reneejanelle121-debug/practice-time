@@ -19,12 +19,12 @@ function persist(){
  writes=writes.then(async()=>{if(!failed)revision=await update('owner',copy,revision)}).catch(()=>{failed=true;$('note').textContent='Private save failed. Download a backup before signing in again. Check for another open session.'})
 }
 function addCards(rows){
- bank.length=30
+ bank.length=builtIn
  for(const row of rows){
  const {t,d,q,a,b,c,why,reading,author,title,url}=row
  if(!Number.isInteger(t)||!topics[t]||![0,1,2].includes(d)||!/^https:\/\//i.test(url))throw Error()
  const ref=[author,title,url].map(esc)
- bank.push({id:bank.length,t,d,q:esc(q),a:esc(a),b:esc(b),c:esc(c),why:esc(why),reading:esc(reading),ref})
+ bank.push({id:bank.length,t,d,q:esc(q),a:esc(a),b:esc(b),c:esc(c),why:esc(why)+"<br><br>"+esc(reading),reading:esc(reading),ref})
  }
 }
 async function boot(){
@@ -46,7 +46,7 @@ async function signin(e){
  const [r]=await api(route('owner'));if(!r){session='';throw Error()}
  revision=r.revision
  data=r.payload.players?r.payload:fresh()
- data.players[0].name='Meganoti';data.drafts??=[];data.live??=[]
+ upgrade(data);data.players[0].name='Meganoti';data.drafts??=[];data.live??=[]
  const [published]=await api(route('published'))
  pubRevision=published.revision;data.live=published.payload
  addCards(data.live)
@@ -68,18 +68,18 @@ async function lock(){
  try{await api('/auth/v1/logout?scope=local','POST')}catch{}
  location.reload()
 }
-const fields={author:'Authors and year',title:'Study and section',url:'HTTPS source URL',reading:'Read first • study summary',q:'Question',a:'Correct answer',b:'Alternative B',c:'Alternative C',why:'Explanation'}
+const fields={author:'Authors and year',title:'Study and section',url:'HTTPS source URL',reading:'Study notes for evidence only',q:'Question',a:'Correct answer',b:'Alternative B',c:'Alternative C',why:'Explanation'}
 function studio(){
  if(!session)return login()
  const drafts=data.drafts
  view(`<strong>Private / Meganoti</strong><h2>Research studio</h2><div class=row><button onclick="archive(0)">My archive</button><button onclick="backup()">Private backup ↓</button><button class=go onclick="edit()">+ Add research</button></div>
  <p>${bank.length} published questions • ${drafts.filter(r=>r.status==='Pending').length} awaiting review</p>
  ${drafts.map((r,i)=>`<article><strong>${topics[r.t]} / ${esc(r.status)}</strong><h3>${esc(r.q)}</h3><p>${esc(r.reading)}</p><p>${esc(r.a)} — ${esc(r.why)}</p><a href="${esc(r.url)}" target=_blank rel=noreferrer>${esc(r.author)} • ${esc(r.title)}</a><div class=row><button onclick="edit(${i})">Edit</button><button onclick="review(${i},'Rejected')">Reject</button>${r.status==='Approved'?'<button class=go onclick="publishCard('+i+')">Publish publicly</button>':'<button onclick="review('+i+',&quot;Approved&quot;)">Approve</button>'}</div></article>`).join('')}
- <details><summary>Published bank</summary>${bank.map(x=>`<p>${topics[x.t]} · ${['Warm-up','Deep cut','Expert'][x.d]} · ${x.q} <button onclick="evidence(${x.id})">Evidence</button></p>`).join('')}</details>`)
+ <details><summary>Published bank</summary>${bank.map(x=>`<p>${topics[x.t]} · ${tiers[x.d]} · ${x.q} <button onclick="evidence(${x.id})">Evidence</button></p>`).join('')}</details>`)
 }
 function edit(i=data.drafts.length){
  const r=data.drafts[i]||{}
- view(`<section><h2>Research draft</h2><form onsubmit="draft(event,${i})"><select name=t>${topics.map((t,j)=>`<option value=${j} ${r.t===j?'selected':''}>${t}</option>`).join('')}</select><select name=d>${['Warm-up','Deep cut','Expert'].map((t,j)=>`<option value=${j} ${r.d===j?'selected':''}>${t}</option>`).join('')}</select>${Object.entries(fields).map(([k,v])=>`<p><label>${v}<textarea required maxlength=2500 name=${k}>${esc(r[k]||'')}</textarea></label></p>`).join('')}<button class=go>Save for review</button> <button type=button onclick="studio()">Cancel</button></form></section>`)
+ view(`<section><h2>Research draft</h2><form onsubmit="draft(event,${i})"><select name=t>${topics.map((t,j)=>`<option value=${j} ${r.t===j?'selected':''}>${t}</option>`).join('')}</select><select name=d>${tiers.map((t,j)=>`<option value=${j} ${r.d===j?'selected':''}>${t}</option>`).join('')}</select>${Object.entries(fields).map(([k,v])=>`<p><label>${v}<textarea required maxlength=2500 name=${k}>${esc(r[k]||'')}</textarea></label></p>`).join('')}<button class=go>Save for review</button> <button type=button onclick="studio()">Cancel</button></form></section>`)
 }
 function draft(e,i){
  e.preventDefault();const r=Object.fromEntries(new FormData(e.target))
