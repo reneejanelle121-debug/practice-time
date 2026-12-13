@@ -24,7 +24,7 @@ function addCards(rows){
  const {t,d,q,a,b,c,why,reading,author,title,url}=row
  if(!Number.isInteger(t)||!topics[t]||![0,1,2].includes(d)||!/^https:\/\//i.test(url))throw Error()
  const ref=[author,title,url].map(esc)
- bank.push({id:bank.length,t,d,q:esc(q),a:esc(a),b:esc(b),c:esc(c),why:esc(why)+"<br><br>"+esc(reading),reading:esc(reading),ref})
+ bank.push({subject:ref[2],id:bank.length,t,d,q:esc(q),a:esc(a),b:esc(b),c:esc(c),why:esc(why)+"<br><br>"+esc(reading),reading:esc(reading),ref})
  }
 }
 async function boot(){
@@ -72,10 +72,11 @@ const fields={author:'Authors and year',title:'Study and section',url:'HTTPS sou
 function studio(){
  if(!session)return login()
  const drafts=data.drafts
- view(`<strong>Private / Meganoti</strong><h2>Research studio</h2><div class=row><button onclick="archive(0)">My archive</button><button onclick="backup()">Private backup ↓</button><button class=go onclick="edit()">+ Add research</button></div>
+ view(`<strong>Private / Meganoti</strong><h2>Research studio</h2><section><div class=row><strong>Start new game clicks</strong><button class=push onclick="loadStarts()">Refresh</button></div><div id=totals aria-live=polite>Loading…</div><small>Pacific time • Repeat starts count • No individual tracking</small><p>Use these links for future shares</p><button onclick="copyChannel(this,'instagram')">Copy Instagram link</button> <button onclick="copyChannel(this,'tiktok')">Copy TikTok link</button></section><div class=row><button onclick="archive(0)">My archive</button><button onclick="backup()">Private backup ↓</button><button class=go onclick="edit()">+ Add research</button></div>
  <p>${bank.length} published questions • ${drafts.filter(r=>r.status==='Pending').length} awaiting review</p>
  ${drafts.map((r,i)=>`<article><strong>${topics[r.t]} / ${esc(r.status)}</strong><h3>${esc(r.q)}</h3><p>${esc(r.reading)}</p><p>${esc(r.a)} — ${esc(r.why)}</p><a href="${esc(r.url)}" target=_blank rel=noreferrer>${esc(r.author)} • ${esc(r.title)}</a><div class=row><button onclick="edit(${i})">Edit</button><button onclick="review(${i},'Rejected')">Reject</button>${r.status==='Approved'?'<button class=go onclick="publishCard('+i+')">Publish publicly</button>':'<button onclick="review('+i+',&quot;Approved&quot;)">Approve</button>'}</div></article>`).join('')}
  <details><summary>Published bank</summary>${bank.map(x=>`<p>${topics[x.t]} · ${tiers[x.d]} · ${x.q} <button onclick="evidence(${x.id})">Evidence</button></p>`).join('')}</details>`)
+ loadStarts()
 }
 function edit(i=data.drafts.length){
  const r=data.drafts[i]||{}
@@ -92,7 +93,7 @@ async function publishCard(i){
  const r=data.drafts[i]
  if(r.status!=='Approved'||!confirm('Publish this question, answers, reading and citation to everyone?'))return
  const item=Object.fromEntries(['t','d',...Object.keys(fields)].map(k=>[k,r[k]]))
- if(data.live.some(x=>x.q===item.q))return alert('Already published.')
+ if(bank.some(x=>x.q.toLowerCase()===esc(item.q).toLowerCase()||[x.a,x.b,x.c].sort().join('|')===[item.a,item.b,item.c].map(esc).sort().join('|')))return alert('Already published.')
  view('<p>Publishing…</p>');await writes
  try{
  if(failed)throw Error()
@@ -107,3 +108,29 @@ function backup(){
 }
 boot()
 
+
+function countStart(){
+ const tag=new URLSearchParams(location.search).get('via')
+ const channel_name=['instagram','tiktok'].includes(tag)?tag:'direct'
+ fetch(endpoint+'/rest/v1/rpc/quiz99_start',{method:'POST',headers:{apikey:publishable,'Content-Type':'application/json'},body:JSON.stringify({channel_name}),keepalive:true,credentials:'omit',referrerPolicy:'no-referrer'}).catch(()=>{})
+}
+async function copyChannel(b,name){
+ const link='https://reneejanelle121-debug.github.io/practice-time/?via='+name
+ try{await navigator.clipboard.writeText(link);b.textContent='Copied '+name+' link'}catch{prompt('Copy link',link)}
+}
+async function loadStarts(){
+ const panel=$('totals');if(!session||!panel)return
+ try{
+ let rows=[]
+ for(let i=0;;i+=500){
+ const batch=await api('/rest/v1/quiz99_starts?select=day,channel,clicks&order=day.desc,channel.asc&offset='+i+'&limit=500')
+ rows.push(...batch);if(batch.length<500)break
+ }
+ if(!session||panel!==$('totals'))return
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Los_Angeles'}).format(new Date())
+ const start=new Date(today+'T12:00Z');start.setUTCDate(start.getUTCDate()-6)
+ const week=start.toISOString().slice(0,10)
+ const sum=filter=>rows.filter(filter).reduce((v,x)=>v+Number(x.clicks),0).toLocaleString()
+ panel.innerHTML=`<h2 style="color:#cbff40">${sum(()=>true)} total</h2><p>Today ${sum(x=>x.day===today)} · Last 7 days ${sum(x=>x.day>=week)}</p><p>Instagram ${sum(x=>x.channel==='instagram')} · TikTok ${sum(x=>x.channel==='tiktok')} · Untagged ${sum(x=>x.channel==='direct')}</p>`
+ }catch{panel.textContent='Counts unavailable. Refresh or sign in again.'}
+}
