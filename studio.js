@@ -1,0 +1,100 @@
+const endpoint='', publishable=''
+let session='',revision=0,pubRevision=0,writes=Promise.resolve(),failed=false
+async function api(path,method='GET',body){
+ const headers={apikey:publishable,'Content-Type':'application/json',Prefer:'return=representation'}
+ if(session) headers.Authorization='Bearer '+session
+ const res=await fetch(endpoint+path,{method,headers,body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(12000)})
+ if(!res.ok)throw Error('Request failed')
+ return res.status===204?null:res.json()
+}
+const route=slot=>'/rest/v1/quiz99?slot=eq.'+slot
+async function update(slot,payload,v){
+ const rows=await api(route(slot)+'&revision=eq.'+v,'PATCH',{payload,revision:v+1})
+ if(rows.length!==1)throw Error('Refresh required')
+ return v+1
+}
+function persist(){
+ if(!session){try{localStorage.setItem(key,JSON.stringify(data))}catch{warn()}return}
+ const copy=structuredClone(data)
+ writes=writes.then(async()=>{if(!failed)revision=await update('owner',copy,revision)}).catch(()=>{failed=true;$('note').textContent='Private save failed. Download a backup before signing in again. Check for another open session.'})
+}
+function addCards(rows){
+ bank.length=30
+ for(const row of rows){
+ const {t,d,q,a,b,c,why,reading,author,title,url}=row
+ if(!Number.isInteger(t)||!topics[t]||![0,1,2].includes(d)||!/^https:\/\//i.test(url))throw Error()
+ const ref=[author,title,url].map(esc)
+ bank.push({id:bank.length,t,d,q:esc(q),a:esc(a),b:esc(b),c:esc(c),why:esc(why),reading:esc(reading),ref})
+ }
+}
+async function boot(){
+ if(endpoint)try{
+ const [r]=await api(route('published'));addCards(r.payload);pubRevision=r.revision
+ }catch{view('<h2>Question bank unavailable</h2><button onclick="location.reload()">Retry</button>');return}
+ soundLabel();home()
+}
+function login(){
+ if(!endpoint){view('<section><strong>Private studio</strong><h2>Sign-in pending setup</h2><p>The private database is not connected. Guest play is available in the lobby.</p><button onclick="home()">Lobby</button></section>');return}
+ view(`<section><strong>Private studio / Meganoti</strong><h2>Sign in</h2><form onsubmit="signin(event)"><input required type=email placeholder="Email" name=email autocomplete=username> <input required type=password name=password placeholder="Password" autocomplete=current-password> <button class=go>Sign in</button></form><p id=msg></p></section>`)
+}
+async function signin(e){
+ e.preventDefault();const form=e.target,body=Object.fromEntries(new FormData(form));form.reset()
+ document.querySelector('nav').inert=true;view('<p>Checking access…</p>')
+ try{
+ const auth=await api('/auth/v1/token?grant_type=password','POST',body)
+ session=auth.access_token
+ const [r]=await api(route('owner'));if(!r){session='';throw Error()}
+ revision=r.revision
+ data=r.payload.players?r.payload:fresh()
+ data.players[0].name='Meganoti';data.drafts??=[];data.live??=[]
+ const [published]=await api(route('published'))
+ pubRevision=published.revision;data.live=published.payload
+ addCards(data.live)
+ P=data.players;g=data.g;n=1
+ $('studio').textContent='Studio';$('lock').hidden=false;soundLabel();studio()
+ }catch{if(session){location.reload();return}login();$('msg').textContent='Sign-in failed or account lacks studio access.'}finally{document.querySelector('nav').inert=false}
+}
+async function lock(){
+ document.querySelector('nav').inert=true;view('<p>Closing studio…</p>');await writes
+ try{await api('/auth/v1/logout?scope=local','POST')}catch{}
+ location.reload()
+}
+const fields={author:'Authors and year',title:'Study and section',url:'HTTPS source URL',reading:'Read first • study summary',q:'Question',a:'Correct answer',b:'Alternative B',c:'Alternative C',why:'Explanation'}
+function studio(){
+ if(!session)return login()
+ const drafts=data.drafts
+ view(`<strong>Private / Meganoti</strong><h2>Research studio</h2><div class=row><button onclick="archive(0)">My archive</button><button onclick="backup()">Private backup ↓</button><button class=go onclick="edit()">+ Add research</button></div>
+ <p>${bank.length} published questions • ${drafts.filter(r=>r.status==='Pending').length} awaiting review</p>
+ ${drafts.map((r,i)=>`<article><strong>${topics[r.t]} / ${esc(r.status)}</strong><h3>${esc(r.q)}</h3><p>${esc(r.reading)}</p><p>${esc(r.a)} — ${esc(r.why)}</p><a href="${esc(r.url)}" target=_blank rel=noreferrer>${esc(r.author)} • ${esc(r.title)}</a><div class=row><button onclick="edit(${i})">Edit</button><button onclick="review(${i},'Rejected')">Reject</button>${r.status==='Approved'?'<button class=go onclick="publishCard('+i+')">Publish publicly</button>':'<button onclick="review('+i+',&quot;Approved&quot;)">Approve</button>'}</div></article>`).join('')}
+ <details><summary>Published bank</summary>${bank.map(x=>`<p>${topics[x.t]} · ${['Warm-up','Deep cut','Expert'][x.d]} · ${x.q} <button onclick="evidence(${x.id})">Evidence</button></p>`).join('')}</details>`)
+}
+function edit(i=data.drafts.length){
+ const r=data.drafts[i]||{}
+ view(`<section><h2>Research draft</h2><form onsubmit="draft(event,${i})"><select name=t>${topics.map((t,j)=>`<option value=${j} ${r.t===j?'selected':''}>${t}</option>`).join('')}</select><select name=d>${['Warm-up','Deep cut','Expert'].map((t,j)=>`<option value=${j} ${r.d===j?'selected':''}>${t}</option>`).join('')}</select>${Object.entries(fields).map(([k,v])=>`<p><label>${v}<textarea required maxlength=2500 name=${k}>${esc(r[k]||'')}</textarea></label></p>`).join('')}<button class=go>Save for review</button> <button type=button onclick="studio()">Cancel</button></form></section>`)
+}
+function draft(e,i){
+ e.preventDefault();const r=Object.fromEntries(new FormData(e.target))
+ for(const k in r)r[k]=r[k].trim()
+ if(Object.values(r).some(v=>!v)||!/^https:\/\/\S+$/i.test(r.url)||!URL.canParse(r.url)||new Set([r.a,r.b,r.c]).size!==3)return alert('Use a valid HTTPS link, fill all fields and supply three different answers.')
+ r.t=Number(r.t);r.d=Number(r.d);data.drafts[i]=r;review(i,'Pending')
+}
+function review(i,status){data.drafts[i].status=status;save();studio()}
+async function publishCard(i){
+ const r=data.drafts[i]
+ if(r.status!=='Approved'||!confirm('Publish this question, answers, reading and citation to everyone?'))return
+ const item=Object.fromEntries(['t','d',...Object.keys(fields)].map(k=>[k,r[k]]))
+ if(data.live.some(x=>x.q===item.q))return alert('Already published.')
+ view('<p>Publishing…</p>');await writes
+ try{
+ if(failed)throw Error()
+ const list=[...data.live,item]
+ pubRevision=await update('published',list,pubRevision)
+ data.live=list;addCards(list);data.drafts.splice(i,1);save()
+ }catch{$('note').textContent='Could not verify publication. Sign in again to check the published bank.'}
+ studio()
+}
+function backup(){
+ const link=document.createElement('a');link.download='Meganoti-private.json';link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));link.click();setTimeout(()=>URL.revokeObjectURL(link.href),3000)
+}
+boot()
+
