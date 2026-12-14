@@ -131,6 +131,12 @@ async function loadStarts(){
  const start=new Date(today+'T12:00Z');start.setUTCDate(start.getUTCDate()-6)
  const week=start.toISOString().slice(0,10)
  const sum=filter=>rows.filter(filter).reduce((v,x)=>v+Number(x.clicks),0).toLocaleString()
- panel.innerHTML=`<h2 style="color:#cbff40">${sum(()=>true)} total</h2><p>Today ${sum(x=>x.day===today)} · Last 7 days ${sum(x=>x.day>=week)}</p><p>Instagram ${sum(x=>x.channel==='instagram')} · TikTok ${sum(x=>x.channel==='tiktok')} · Untagged ${sum(x=>x.channel==='direct')}</p>`
+ panel.innerHTML=`<h2 style="color:#cbff40">${sum(()=>true)} total</h2><p>Today ${sum(x=>x.day===today)} · Last 7 days ${sum(x=>x.day>=week)}</p><p>Instagram ${sum(x=>x.channel==='instagram')} · TikTok ${sum(x=>x.channel==='tiktok')} · Untagged ${sum(x=>x.channel==='direct')}</p>`+weekly(rows,today)
  }catch{panel.textContent='Counts unavailable. Refresh or sign in again.'}
+}
+
+function weekly(rows,today){
+ const days=Array.from({length:7},(_,i)=>{const d=new Date(today+'T12:00Z');d.setUTCDate(d.getUTCDate()-6+i);return d.toISOString().slice(0,10)})
+ const totals=days.map(d=>rows.reduce((n,r)=>n+(r.day===d?Number(r.clicks):0),0)),max=Math.max(1,...totals)
+ return '<details open><summary>Daily starts · Pacific time</summary>'+days.map((d,i)=>'<div style="display:grid;grid-template-columns:4em 1fr 4em;gap:.6em;align-items:center;margin:.5em 0"><span>'+d.slice(5)+'</span><span style="border-radius:6px;background:#302e43"><span style="display:block;height:12px;border-radius:6px;background:#39ebff;width:'+totals[i]/max*100+'%"></span></span><b>'+totals[i]+'</b></div>').join('')+'</details>'
 }
